@@ -71,7 +71,7 @@
     .secondary { color: var(--purple); background: transparent; border-color: var(--line); }
     .secondary:hover { background: var(--lavender); }
     :focus-visible { outline: 3px solid #8154db; outline-offset: 3px; }
-    .help, .progress { color: var(--muted); }
+    .help { color: var(--muted); }
     .help { margin-top: .5rem; }
     .error { color: #a1263b; margin-top: .5rem; }
     ul { list-style: none; padding: 0; margin: .9rem 0 0; }
@@ -80,9 +80,12 @@
     .participant button { min-height: 2.75rem; font-size: .9rem; }
     .empty { margin-top: 1rem; padding: 1rem; border: 1px dashed #b5aac8; border-radius: .65rem; color: var(--muted); }
     .actions { margin-top: 1.5rem; }
-    .progress { margin-bottom: .65rem; }
     .reveal { margin-top: 1.25rem; padding: 1.1rem 1.25rem; border-radius: .9rem; background: var(--lavender); }
     .recipient { display: block; font-size: clamp(1.6rem, 6vw, 2.7rem); overflow-wrap: anywhere; }
+    .link-row { border-bottom: 1px solid var(--line); padding: .8rem 0; }
+    .link-row label { overflow-wrap: anywhere; }
+    .link-row input { color: var(--muted); font-size: .9rem; }
+    .status { min-height: 1.5rem; margin-top: .75rem; color: var(--purple); }
     @media (max-width: 28rem) {
       .actions button { width: 100%; }
     }
@@ -92,7 +95,7 @@
   <main>
     <header class="intro">
       <h1>Amigo invisible</h1>
-      <p>Añade a los participantes y pasad el dispositivo para que cada persona descubra a quién le regala.</p>
+      <p id="organizer-intro">Añade a los participantes, haz el sorteo y envía a cada persona su enlace individual.</p>
     </header>
 
     <section class="panel" id="setup" aria-labelledby="setup-title">
@@ -116,16 +119,22 @@
       </div>
     </section>
 
+    <section class="panel" id="share" aria-labelledby="share-title" hidden>
+      <h2 id="share-title" tabindex="-1">Enlaces del sorteo</h2>
+      <p class="help">Copia el enlace junto al nombre de cada persona y envíaselo por privado.</p>
+      <ul id="links" aria-label="Enlaces individuales"></ul>
+      <p class="status" id="copy-status" role="status"></p>
+      <button type="button" class="secondary" id="new-draw">Preparar otro sorteo</button>
+    </section>
+
     <section class="panel" id="results" aria-labelledby="result-title" hidden>
-      <p class="progress" id="progress"></p>
-      <h2 id="result-title" tabindex="-1"></h2>
+      <h2 id="result-title"></h2>
       <p class="help" id="result-help"></p>
       <div class="reveal" id="reveal" tabindex="-1" hidden>
         <p>Te toca hacerle un regalo a <strong class="recipient" id="recipient"></strong></p>
       </div>
       <div class="actions">
-        <button type="button" id="result-action"></button>
-        <button type="button" class="secondary" id="cancel">Cancelar sorteo</button>
+        <button type="button" id="result-action" aria-controls="reveal" aria-expanded="false">Ver a quién me ha tocado</button>
       </div>
     </section>
   </main>
@@ -139,38 +148,44 @@
     const start = document.querySelector('#start');
     const setup = document.querySelector('#setup');
     const setupTitle = document.querySelector('#setup-title');
+    const share = document.querySelector('#share');
+    const shareTitle = document.querySelector('#share-title');
+    const links = document.querySelector('#links');
+    const copyStatus = document.querySelector('#copy-status');
     const results = document.querySelector('#results');
     const resultTitle = document.querySelector('#result-title');
     const resultHelp = document.querySelector('#result-help');
     const resultAction = document.querySelector('#result-action');
-    const cancel = document.querySelector('#cancel');
     const reveal = document.querySelector('#reveal');
     const recipient = document.querySelector('#recipient');
-    const progress = document.querySelector('#progress');
-    const storageKey = 'invisible-present-participants';
+    const participantKey = 'invisible-present-participants';
+    const drawKey = 'invisible-present-draw-v1';
+    const linkPrefix = '#regalo=';
 
-    function loadParticipants() {
+    function readStorage(key) {
       try {
-        const saved = JSON.parse(localStorage.getItem(storageKey));
-        if (Array.isArray(saved) && saved.every(name => typeof name === 'string')) return saved;
+        return JSON.parse(localStorage.getItem(key));
       } catch {
-        // The list remains usable when browser storage is unavailable.
-      }
-      return [];
-    }
-
-    const participants = loadParticipants();
-    let assignments = [];
-    let turn = 0;
-    let revealed = false;
-
-    function saveParticipants() {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(participants));
-      } catch {
-        // Keep the current list in memory.
+        return null;
       }
     }
+
+    function writeStorage(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // The current draw is still available while the page is open.
+      }
+    }
+
+    function isName(value) {
+      return typeof value === 'string' && value.trim().length > 0 && value.length <= 60;
+    }
+
+    const savedParticipants = location.hash ? null : readStorage(participantKey);
+    const participants = Array.isArray(savedParticipants)
+      ? [...new Set(savedParticipants.filter(isName))]
+      : [];
 
     function renderParticipants() {
       list.replaceChildren();
@@ -186,7 +201,7 @@
         remove.setAttribute('aria-label', 'Quitar a ' + name);
         remove.addEventListener('click', () => {
           participants.splice(index, 1);
-          saveParticipants();
+          writeStorage(participantKey, participants);
           renderParticipants();
           const next = list.children[Math.min(index, list.children.length - 1)];
           (next?.querySelector('button') ?? nameInput).focus();
@@ -220,7 +235,7 @@
         return;
       }
       participants.push(name);
-      saveParticipants();
+      writeStorage(participantKey, participants);
       renderParticipants();
       form.reset();
       setError('');
@@ -242,60 +257,114 @@
       return shuffled;
     }
 
-    function renderTurn() {
-      const finished = turn === assignments.length;
-      progress.textContent = finished ? '' : 'Turno ' + (turn + 1) + ' de ' + assignments.length;
-      resultTitle.textContent = finished ? 'Sorteo completado' : participants[turn] + ', es tu turno';
-      resultHelp.textContent = finished
-        ? 'Cada persona ha tenido su turno para ver a quién le regala.'
-        : 'Mira el resultado a solas y ocúltalo antes de pasar el dispositivo.';
-      recipient.textContent = '';
-      reveal.hidden = true;
-      resultAction.textContent = finished ? 'Volver a participantes' : 'Ver mi resultado';
-      cancel.hidden = finished;
-      resultTitle.focus();
+    function buildLink(name, target) {
+      const bytes = new TextEncoder().encode(JSON.stringify([name, target]));
+      const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const url = new URL(location.href);
+      url.search = '';
+      url.hash = linkPrefix + token;
+      return url.href;
     }
 
-    function returnToSetup() {
-      assignments = [];
-      recipient.textContent = '';
-      reveal.hidden = true;
-      results.hidden = true;
-      setup.hidden = false;
-      setupTitle.focus();
+    function readLink(hash) {
+      const token = hash.slice(linkPrefix.length);
+      if (!hash.startsWith(linkPrefix) || !/^[A-Za-z0-9_-]{1,2048}$/.test(token)) return null;
+      try {
+        const binary = atob(token.replace(/-/g, '+').replace(/_/g, '/'));
+        const pair = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, char => char.charCodeAt(0))));
+        if (Array.isArray(pair) && pair.length === 2 && pair.every(isName) && pair[0] !== pair[1]) return pair;
+      } catch {
+        // Invalid or incomplete links show a recovery message.
+      }
+      return null;
+    }
+
+    function showLinks(assignments) {
+      links.replaceChildren();
+      copyStatus.textContent = '';
+      participants.forEach((name, index) => {
+        const row = document.createElement('li');
+        row.className = 'link-row';
+        const label = document.createElement('label');
+        label.htmlFor = 'link-' + index;
+        label.textContent = name;
+        const field = document.createElement('div');
+        field.className = 'fields';
+        const input = document.createElement('input');
+        input.id = label.htmlFor;
+        input.readOnly = true;
+        input.value = buildLink(name, assignments[index]);
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.textContent = 'Copiar enlace';
+        copy.setAttribute('aria-label', 'Copiar enlace de ' + name);
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(input.value);
+            copyStatus.textContent = 'Enlace de ' + name + ' copiado.';
+          } catch {
+            input.focus();
+            input.select();
+            copyStatus.textContent = 'Copia el enlace seleccionado.';
+          }
+        });
+        field.append(input, copy);
+        row.append(label, field);
+        links.append(row);
+      });
+      setup.hidden = true;
+      share.hidden = false;
+      shareTitle.focus();
     }
 
     start.addEventListener('click', () => {
-      if (participants.length < 2) return;
-      assignments = draw(participants);
-      turn = 0;
-      revealed = false;
+      const assignments = draw(participants);
+      writeStorage(drawKey, assignments);
+      showLinks(assignments);
+    });
+
+    document.querySelector('#new-draw').addEventListener('click', () => {
+      if (!window.confirm('¿Preparar otro sorteo? Los enlaces que ya enviaste seguirán funcionando.')) return;
+      writeStorage(drawKey, null);
+      share.hidden = true;
+      setup.hidden = false;
+      setupTitle.focus();
+    });
+
+    function showResult(pair) {
+      document.querySelector('#organizer-intro').hidden = true;
       setup.hidden = true;
       results.hidden = false;
-      renderTurn();
-    });
-
-    resultAction.addEventListener('click', () => {
-      if (turn === assignments.length) {
-        returnToSetup();
-      } else if (revealed) {
-        revealed = false;
-        turn++;
-        renderTurn();
-      } else {
-        revealed = true;
-        recipient.textContent = assignments[turn];
-        reveal.hidden = false;
-        resultAction.textContent = 'Ocultar y continuar';
-        reveal.focus();
+      resultAction.hidden = !pair;
+      if (!pair) {
+        resultTitle.textContent = 'Enlace no válido';
+        resultHelp.textContent = 'Pide a quien organizó el sorteo que te envíe de nuevo tu enlace.';
+        return;
       }
-    });
+      resultTitle.textContent = 'Hola, ' + pair[0];
+      resultHelp.textContent = 'Abre tu resultado cuando puedas verlo a solas.';
+      resultAction.addEventListener('click', () => {
+        const opening = reveal.hidden;
+        recipient.textContent = opening ? pair[1] : '';
+        reveal.hidden = !opening;
+        resultAction.setAttribute('aria-expanded', String(opening));
+        resultAction.textContent = opening ? 'Ocultar resultado' : 'Ver a quién me ha tocado';
+        if (opening) reveal.focus();
+      });
+    }
 
-    cancel.addEventListener('click', () => {
-      if (window.confirm('¿Cancelar el sorteo? Se perderán las asignaciones actuales.')) returnToSetup();
-    });
-
-    renderParticipants();
+    if (location.hash) {
+      showResult(readLink(location.hash));
+    } else {
+      renderParticipants();
+      const saved = readStorage(drawKey);
+      if (participants.length >= 2 && Array.isArray(saved) && saved.length === participants.length
+        && new Set(saved).size === saved.length
+        && saved.every((name, index) => name !== participants[index] && participants.includes(name))) {
+        showLinks(saved);
+      }
+    }
+    window.addEventListener('hashchange', () => location.reload());
   </script>
 </body>
 </html>
