@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f4ed">
+  <title>Amigo invisible</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #24213b;
+      background: #f7f4ed;
+      --ink: #24213b;
+      --muted: #625e73;
+      --paper: #fffefa;
+      --line: #ded8eb;
+      --lavender: #eee8ff;
+      --purple: #4a2b91;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-height: 100vh; }
+    main { width: min(100% - 2rem, 61rem); margin: 0 auto; padding: clamp(2rem, 8vw, 6rem) 0 3rem; }
+    h1, h2, p { margin: 0; }
+    h1, h2 { line-height: 1.08; letter-spacing: -.045em; overflow-wrap: anywhere; }
+    h1 { font-size: clamp(3rem, 9vw, 6.5rem); font-family: Georgia, serif; font-weight: normal; }
+    h2 { font-size: clamp(1.7rem, 4vw, 2.25rem); }
+    .intro { padding: clamp(1.5rem, 5vw, 3.5rem); border-radius: 2rem; background: var(--lavender); }
+    .intro p { max-width: 34ch; margin-top: 1rem; color: var(--muted); font-size: 1.1rem; }
+    .panel {
+      max-width: 43rem;
+      margin: 1.25rem auto 0;
+      padding: clamp(1.2rem, 5vw, 2.5rem);
+      border: 1px solid var(--line);
+      border-radius: 1.5rem;
+      background: var(--paper);
+      box-shadow: 0 .5rem 1.7rem #34224a0a;
+    }
+    .section-heading, .participant, .actions, .fields { display: flex; align-items: center; gap: .75rem; }
+    .section-heading, .participant, .actions { justify-content: space-between; }
+    .actions, .section-heading { flex-wrap: wrap; }
+    .count { color: var(--purple); background: var(--lavender); border-radius: 2rem; padding: .3rem .8rem; font-size: .9rem; }
+    form { margin-top: 1.5rem; }
+    label { display: block; font-weight: 650; margin-bottom: .35rem; }
+    input, button { font: inherit; }
+    input {
+      min-width: 0;
+      width: 100%;
+      height: 2.9rem;
+      border-radius: .65rem;
+      border: 1px solid #938aa5;
+      background: white;
+      color: var(--ink);
+      padding: .6rem .8rem;
+    }
+    button {
+      flex-shrink: 0;
+      padding: .55rem 1rem;
+      min-height: 2.9rem;
+      border: 1px solid transparent;
+      border-radius: .65rem;
+      color: white;
+      background: var(--purple);
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover { background: #352069; }
+    button:disabled { background: #eae6ef; color: #625e73; cursor: default; }
+    .secondary { color: var(--purple); background: transparent; border-color: var(--line); }
+    .secondary:hover { background: var(--lavender); }
+    :focus-visible { outline: 3px solid #8154db; outline-offset: 3px; }
+    .help, .progress { color: var(--muted); }
+    .help { margin-top: .5rem; }
+    .error { color: #a1263b; margin-top: .5rem; }
+    ul { list-style: none; padding: 0; margin: .9rem 0 0; }
+    .participant { border-bottom: 1px solid var(--line); padding: .4rem 0; }
+    .participant span { overflow-wrap: anywhere; }
+    .participant button { min-height: 2.75rem; font-size: .9rem; }
+    .empty { margin-top: 1rem; padding: 1rem; border: 1px dashed #b5aac8; border-radius: .65rem; color: var(--muted); }
+    .actions { margin-top: 1.5rem; }
+    .progress { margin-bottom: .65rem; }
+    .reveal { margin-top: 1.25rem; padding: 1.1rem 1.25rem; border-radius: .9rem; background: var(--lavender); }
+    .recipient { display: block; font-size: clamp(1.6rem, 6vw, 2.7rem); overflow-wrap: anywhere; }
+    @media (max-width: 28rem) {
+      .actions button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="intro">
+      <h1>Amigo invisible</h1>
+      <p>Añade a los participantes y pasad el dispositivo para que cada persona descubra a quién le regala.</p>
+    </header>
+
+    <section class="panel" id="setup" aria-labelledby="setup-title">
+      <div class="section-heading">
+        <h2 id="setup-title" tabindex="-1">Participantes</h2>
+        <span class="count" id="count" aria-live="polite"></span>
+      </div>
+      <form id="participant-form">
+        <label for="name">Nombre</label>
+        <div class="fields">
+          <input id="name" name="name" placeholder="Ej. Lucía" maxlength="60" autocomplete="off" required aria-describedby="name-error">
+          <button type="submit">Añadir</button>
+        </div>
+        <p id="name-error" class="error" role="alert" hidden></p>
+      </form>
+      <p class="empty" id="empty">Todavía no hay participantes.</p>
+      <ul id="participants" aria-label="Lista de participantes"></ul>
+      <div class="actions">
+        <p class="help" id="draw-help">Se necesitan al menos dos personas.</p>
+        <button type="button" id="start" aria-describedby="draw-help" disabled>Hacer el sorteo</button>
+      </div>
+    </section>
+
+    <section class="panel" id="results" aria-labelledby="result-title" hidden>
+      <p class="progress" id="progress"></p>
+      <h2 id="result-title" tabindex="-1"></h2>
+      <p class="help" id="result-help"></p>
+      <div class="reveal" id="reveal" tabindex="-1" hidden>
+        <p>Te toca hacerle un regalo a <strong class="recipient" id="recipient"></strong></p>
+      </div>
+      <div class="actions">
+        <button type="button" id="result-action"></button>
+        <button type="button" class="secondary" id="cancel">Cancelar sorteo</button>
+      </div>
+    </section>
+  </main>
+  <script>
+    const form = document.querySelector('#participant-form');
+    const nameInput = document.querySelector('#name');
+    const error = document.querySelector('#name-error');
+    const list = document.querySelector('#participants');
+    const count = document.querySelector('#count');
+    const empty = document.querySelector('#empty');
+    const start = document.querySelector('#start');
+    const setup = document.querySelector('#setup');
+    const setupTitle = document.querySelector('#setup-title');
+    const results = document.querySelector('#results');
+    const resultTitle = document.querySelector('#result-title');
+    const resultHelp = document.querySelector('#result-help');
+    const resultAction = document.querySelector('#result-action');
+    const cancel = document.querySelector('#cancel');
+    const reveal = document.querySelector('#reveal');
+    const recipient = document.querySelector('#recipient');
+    const progress = document.querySelector('#progress');
+    const storageKey = 'invisible-present-participants';
+
+    function loadParticipants() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey));
+        if (Array.isArray(saved) && saved.every(name => typeof name === 'string')) return saved;
+      } catch {
+        // The list remains usable when browser storage is unavailable.
+      }
+      return [];
+    }
+
+    const participants = loadParticipants();
+    let assignments = [];
+    let turn = 0;
+    let revealed = false;
+
+    function saveParticipants() {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(participants));
+      } catch {
+        // Keep the current list in memory.
+      }
+    }
+
+    function renderParticipants() {
+      list.replaceChildren();
+      participants.forEach((name, index) => {
+        const row = document.createElement('li');
+        row.className = 'participant';
+        const label = document.createElement('span');
+        label.textContent = name;
+        const remove = document.createElement('button');
+        remove.className = 'secondary';
+        remove.type = 'button';
+        remove.textContent = 'Quitar';
+        remove.setAttribute('aria-label', 'Quitar a ' + name);
+        remove.addEventListener('click', () => {
+          participants.splice(index, 1);
+          saveParticipants();
+          renderParticipants();
+          const next = list.children[Math.min(index, list.children.length - 1)];
+          (next?.querySelector('button') ?? nameInput).focus();
+        });
+        row.append(label, remove);
+        list.append(row);
+      });
+      count.textContent = participants.length + (participants.length === 1 ? ' persona' : ' personas');
+      empty.hidden = participants.length > 0;
+      start.disabled = participants.length < 2;
+      document.querySelector('#draw-help').hidden = !start.disabled;
+    }
+
+    function setError(message) {
+      error.textContent = message;
+      error.hidden = !message;
+      if (message) nameInput.setAttribute('aria-invalid', 'true');
+      else nameInput.removeAttribute('aria-invalid');
+    }
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const name = nameInput.value.trim().replace(/\s+/gu, ' ').normalize('NFC');
+      if (!name) {
+        setError('Escribe un nombre.');
+        return;
+      }
+      if (participants.some(other => other.toLocaleLowerCase('es') === name.toLocaleLowerCase('es'))) {
+        setError('Ese nombre ya está en la lista. Si son dos personas distintas, añade un apellido o un apodo.');
+        nameInput.focus();
+        return;
+      }
+      participants.push(name);
+      saveParticipants();
+      renderParticipants();
+      form.reset();
+      setError('');
+      nameInput.focus();
+    });
+
+    nameInput.addEventListener('input', () => setError(''));
+
+    function draw(names) {
+      if (names.length < 2) throw new RangeError('Se necesitan al menos dos personas.');
+      const shuffled = [...names];
+      // Rejection sampling gives each valid assignment the same probability.
+      do {
+        for (let index = shuffled.length - 1; index > 0; index--) {
+          const other = Math.floor(Math.random() * (index + 1));
+          [shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
+        }
+      } while (shuffled.some((name, index) => name === names[index]));
+      return shuffled;
+    }
+
+    function renderTurn() {
+      const finished = turn === assignments.length;
+      progress.textContent = finished ? '' : 'Turno ' + (turn + 1) + ' de ' + assignments.length;
+      resultTitle.textContent = finished ? 'Sorteo completado' : participants[turn] + ', es tu turno';
+      resultHelp.textContent = finished
+        ? 'Cada persona ha tenido su turno para ver a quién le regala.'
+        : 'Mira el resultado a solas y ocúltalo antes de pasar el dispositivo.';
+      recipient.textContent = '';
+      reveal.hidden = true;
+      resultAction.textContent = finished ? 'Volver a participantes' : 'Ver mi resultado';
+      cancel.hidden = finished;
+      resultTitle.focus();
+    }
+
+    function returnToSetup() {
+      assignments = [];
+      recipient.textContent = '';
+      reveal.hidden = true;
+      results.hidden = true;
+      setup.hidden = false;
+      setupTitle.focus();
+    }
+
+    start.addEventListener('click', () => {
+      if (participants.length < 2) return;
+      assignments = draw(participants);
+      turn = 0;
+      revealed = false;
+      setup.hidden = true;
+      results.hidden = false;
+      renderTurn();
+    });
+
+    resultAction.addEventListener('click', () => {
+      if (turn === assignments.length) {
+        returnToSetup();
+      } else if (revealed) {
+        revealed = false;
+        turn++;
+        renderTurn();
+      } else {
+        revealed = true;
+        recipient.textContent = assignments[turn];
+        reveal.hidden = false;
+        resultAction.textContent = 'Ocultar y continuar';
+        reveal.focus();
+      }
+    });
+
+    cancel.addEventListener('click', () => {
+      if (window.confirm('¿Cancelar el sorteo? Se perderán las asignaciones actuales.')) returnToSetup();
+    });
+
+    renderParticipants();
+  </script>
+</body>
+</html>
